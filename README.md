@@ -1,0 +1,147 @@
+# AIE425 Assignment 1 · Neighborhood CF and Clustering in CF
+
+**Group 29** · Jomana Farag (222100462) and Moamen Yehia (222101702)<br>
+Galala University · Intelligent Recommender Systems · Fall 2026–2027
+
+We compare global user-based and item-based collaborative filtering (CF) with two ways of restricting user search using K-means. The experiments measure prediction error, coverage, neighbor preservation, similarity computations, runtime and memory.
+
+[Dataset](#dataset) · [VS Code setup](#vs-code-setup) · [Run the experiments](#run-the-experiments) · [Check the results](#check-the-results)
+
+## Dataset
+
+We used Zygmunt Zając’s [Goodbooks-10k](https://github.com/zygmuntz/goodbooks-10k) explicit book ratings. Each row contains `user_id`, `book_id` and `rating`. Ratings range from 1 to 5. Unobserved user–book pairs remain missing.
+
+| File in `dataset/` | Users | Books | Ratings |
+|---|---:|---:|---:|
+| [ratings.csv](https://github.com/zygmuntz/goodbooks-10k/blob/master/ratings.csv) | 53,424 | 10,000 | 5,976,479 |
+| goodbooks_subset.csv | 3,000 | 1,500 | 361,814 |
+
+**Download.** Use the supplied `dataset/ratings.csv` if present. To obtain a fresh copy, open the [raw ratings file](https://raw.githubusercontent.com/zygmuntz/goodbooks-10k/master/ratings.csv) and save it as `dataset/ratings.csv`. Alternatively, run this from the project root in PowerShell. It skips an existing file.
+
+```powershell
+New-Item -ItemType Directory -Force -Path dataset | Out-Null
+if (-not (Test-Path -LiteralPath 'dataset/ratings.csv')) {
+    Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/zygmuntz/goodbooks-10k/master/ratings.csv' -OutFile 'dataset/ratings.csv'
+}
+```
+
+**Sampling.** The loader removes rows with missing fields or out-of-range ratings and keeps the last valid occurrence of each user–book pair. It selects the 3,000 most active users, then the 1,500 most frequently rated books among those users. Smaller IDs win frequency ties. This keeps the pairwise computations manageable while leaving 91.96% of the matrix empty. All methods use the same subset. The sample favors active readers and popular books, so results may differ for infrequent readers or a larger catalog.
+
+**Splits.** The splitter shuffles observed ratings with seed 425 and reserves training examples for users and books before filling each training partition. The second split is inside the full training set.
+
+| Stage | Training file | Held-out file |
+|---|---|---|
+| Model selection | `train_sub.csv` (231,561) | `validation.csv` (57,890) |
+| Final evaluation | `train_full.csv` (289,451) | `test.csv` (72,363) |
+
+The splitter selects users with at least 20 subset-training ratings and 10 test ratings. It divides eligible users into thirds by training activity, then samples 10 per third without replacement using seed 425. The 30 IDs in `results/target_users.json` account for 570 validation requests and 775 test requests. Section 1 uses seed 425 for user-pair sampling. K-means combines seed 425 with each cluster count and retains the lowest WCSS across ten successful starts.
+
+## VS Code setup
+
+Open the folder containing this README in Visual Studio Code. Use **Terminal → New Terminal** with PowerShell and Python 3.11. The commands below use the Windows Python launcher. If the launcher is unavailable, use `python -m venv .venv` with Python 3.11 installed.
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip check
+```
+
+Choose **Python: Select Interpreter** in the Command Palette and select `.venv\Scripts\python.exe`. Open a new terminal and run the following checks. The executable should be inside `.venv`. If the environment is inactive, replace `python` in the commands below with `.\.venv\Scripts\python.exe`.
+
+```powershell
+python -c "import sys, numpy, pandas, matplotlib; print(sys.executable, sys.version); print(numpy.__version__, pandas.__version__, matplotlib.__version__)"
+Test-Path -LiteralPath dataset/ratings.csv
+```
+
+Keep the virtual environment out of the submission. For a separate reproduction run, use a fresh copy of the project. Running the scripts replaces generated files, including machine-dependent timings.
+
+## Run the experiments
+
+Run each block in order from the root folder. Wait for each command to finish and resolve any errors before continuing. The `-m` form preserves package imports. The `-B` option suppresses Python bytecode files.
+
+### 1. Prepare the data
+
+```powershell
+python -B -m utils.data_loader
+python -B -m utils.splitter
+```
+
+### 2. Section 1 · Rating behavior and co-rating reliability
+
+```powershell
+python -B -m section1_statistical_analysis.part1_rating_behavior
+python -B -m section1_statistical_analysis.part2_corating_reliability
+python -B -m section1_statistical_analysis.part2_similarity_analysis
+python -B -m section1_statistical_analysis.part2_agreement_analysis
+```
+
+### 3. Section 2 · Neighborhood CF
+
+```powershell
+python -B -m section2_neighborhood_cf.user_based.part1_user_based_cf
+python -B -m section2_neighborhood_cf.item_based.part2_item_based_cf
+python -B -m section2_neighborhood_cf.significance_weighting.significance_weighting_analysis
+```
+
+The unified significance-weighting table compares methods on validation requests at fixed neighborhood size k = 10. The final test files evaluate selected configurations. Keep these two sets of results separate.
+
+### 4. Section 3, Part 1 · Clustering and prediction
+
+```powershell
+python -B -m section3_clustering_cf.kmeans.user_features
+python -B -m section3_clustering_cf.kmeans.kmeans
+python -B -m section3_clustering_cf.kmeans.cluster_evaluation
+python -B -m section3_clustering_cf.kmeans.cluster_plots
+python -B -m section3_clustering_cf.kmeans.cluster_characterization
+python -B -m section3_clustering_cf.kmeans.cluster_cf
+python -B -m section3_clustering_cf.kmeans.compare_cf
+python -B -m section3_clustering_cf.kmeans.evaluate_all_k
+python -B -m section3_clustering_cf.kmeans.refit_full
+python -B -m section3_clustering_cf.kmeans.final_cf
+```
+
+Uppercase K denotes the number of clusters. Lowercase k is the maximum neighborhood size. Validation compares K in {5, 10, 15, 20, 30, 50}. The final user models use mean-centered cosine with k = 40 and discount threshold β = 10. The clustered models use K = 10. Within each candidate pool, stable sorting preserves ascending user ID for exact similarity ties.
+
+### 5. Section 3, Part 2 · Neighbor preservation and boundary relaxation
+
+```powershell
+python -B -m section3_clustering_cf.neighbor_preservation.neighbor_preservation
+python -B -m section3_clustering_cf.neighbor_preservation.preservation_errors
+python -B -m section3_clustering_cf.neighbor_preservation.boundary_relaxation
+```
+
+The relaxed model searches the nearest alternative cluster, admits at most five external candidates and retains at most 40 neighbors overall. Internal candidates win exact ties during the merge.
+
+### 6. Section 3, Parts 3 and 4 · Cost and final comparison
+
+```powershell
+python -B -m section3_clustering_cf.complexity.theoretical_comparisons
+python -B -m section3_clustering_cf.complexity.runtime_benchmark
+python -B -m section3_clustering_cf.complexity.memory_and_k_effect
+python -B -m section3_clustering_cf.complexity.complexity_plots
+python -B -m section3_clustering_cf.complexity.final_decision
+```
+
+The user-method benchmark performs one warm-up and five timed runs per method. It reports median times. The item-based timings come from a separate Section 2 run. First-batch cost sums recorded offline and online stages. Hardware and background workloads affect these measurements.
+
+## Check the results
+
+The scripts write CSV tables, JSON summaries and PNG plots to [results/](results/).
+
+| Evidence | Files in `results/` |
+|---|---|
+| Rating behavior and overlap | `s1_summary_metrics.json`, `s1_corating_summary.csv` |
+| User and item test results | `s2_p1_final_test_comparison.csv`, `s2_p2_item_cf_test_results.json` |
+| Discounting on validation data | `s2_sw_unified_comparison_k10.csv` |
+| K selection and cost | `s3_all_K_k40_beta10_validation_summary.csv`, `s3_p3_k_tradeoff_summary.csv` |
+| Preservation and boundary effects | `s3_np10_K10_k40_beta10_test_users.csv`, `s3_boundary_cap5_K10_k40_beta10_test_summary.csv` |
+| Runtime and memory | `s3_p3_runtime_summary.csv`, `s3_p3_memory_estimates.csv` |
+| Final decision | [Comparison](results/s3_p4_comparison.csv) and [individual predictions](results/s3_p4_test_pairs.csv) |
+
+The following check reads existing results without rerunning experiments.
+
+```powershell
+python -B -c "import pandas as pd; p=pd.read_csv('results/s3_p4_test_pairs.csv'); m=['global','item','strict','relaxed']; assert len(p)==775 and not p.duplicated(['user_id','book_id']).any(); assert p[m].count().tolist()==[707,762,711,709]; assert p[m].dropna().shape[0]==641; print('PASS - 775 unique requests and 641 shared predictions')"
+```
+
+Coverage uses all 775 requested test pairs. Each method's overall MAE and RMSE use its successful predictions. The shared columns compare the four methods on the same 641 pairs. Blank predictions indicate unavailable estimates. The item-based configuration uses adjusted cosine with β = 40 and k = 40. It covered 762 requests and had the lowest shared MAE (0.61963). Strict clustering had the lowest recorded first-batch cost.
